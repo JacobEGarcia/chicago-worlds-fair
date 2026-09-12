@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The White City 2033 - A World's Fair for the New Century</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,600&family=Inter:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#f4ecdd;--dim:#b9ad94;--gold:#e3b454;--panel:rgba(16,14,10,.86)}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0b0d12;color:var(--ink);font-family:Inter,sans-serif;overflow:hidden}
+#c{display:block;width:100vw;height:100vh}
+#title{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 35%,#1a1c26 0%,#0b0d12 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:10;transition:opacity 1.2s}
+#title h1{font-family:Fraunces,serif;font-weight:300;font-size:min(58px,7vw);letter-spacing:.14em;text-align:center}
+#title h1 b{font-weight:600;color:var(--gold);display:block;font-size:.52em;letter-spacing:.5em;margin-bottom:18px}
+#title p{color:var(--dim);font-size:14px;max-width:520px;text-align:center;line-height:1.7;margin:22px 20px 30px}
+#title button{background:none;border:1px solid var(--gold);color:var(--gold);font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.25em;padding:14px 42px;cursor:pointer;transition:all .3s}
+#title button:hover{background:var(--gold);color:#171205}
+#title small{position:absolute;bottom:26px;color:#57503f;font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.1em}
+#hud{position:fixed;left:20px;bottom:18px;z-index:5;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--dim);background:var(--panel);padding:10px 14px;border:1px solid rgba(227,180,84,.25);border-radius:6px;line-height:1.8;pointer-events:none}
+#hud b{color:var(--gold);font-weight:500}
+#card{position:fixed;right:24px;top:24px;width:330px;background:var(--panel);backdrop-filter:blur(8px);border:1px solid rgba(227,180,84,.3);border-radius:10px;padding:22px 24px;z-index:6;display:none}
+#card h3{font-family:Fraunces,serif;font-weight:500;font-size:20px;margin-bottom:4px}
+#card .k{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.2em;color:var(--gold);text-transform:uppercase;margin-bottom:10px}
+#card p{font-size:12.5px;line-height:1.65;color:#d9d0ba}
+#card .x{position:absolute;top:12px;right:16px;color:var(--dim);cursor:pointer;font-size:16px}
+#toast{position:fixed;top:22px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid rgba(227,180,84,.3);color:var(--ink);font-family:'IBM Plex Mono',monospace;font-size:11.5px;padding:9px 18px;border-radius:6px;z-index:6;opacity:0;transition:opacity .4s;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="title">
+  <h1><b>CHICAGO · MMXXXIII</b>THE WHITE CITY</h1>
+  <p>A world's fair for the new century, raised on the shore of Lake Michigan where the first White City stood. Domes and colonnades in the old manner; light, flight, and thinking machines in the new. Walk the Grand Basin at dusk, when a hundred thousand lamps come on at once.</p>
+  <button id="enter">ENTER THE FAIR</button>
+  <small>WASD walk · drag to look · click a pavilion to read its exhibit · click a landing pad to ride</small>
+</div>
+<div id="hud"><b>WASD</b> walk · <b>mouse</b> look · <b>click</b> pavilions &amp; pads · <b>O</b> orbit view</div>
+<div id="card"><span class="x" id="cx">×</span><div class="k" id="ck"></div><h3 id="ct"></h3><p id="cp"></p></div>
+<div id="toast"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const W=innerWidth,H=innerHeight;
+const scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x12141d,0.0011);
+const renderer=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
+renderer.setSize(W,H);renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const camera=new THREE.PerspectiveCamera(55,W/H,.1,3000);
+// ---------- sky ----------
+const skyGeo=new THREE.SphereGeometry(2400,24,16);
+const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,uniforms:{},vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 vP;void main(){float h=normalize(vP).y;vec3 top=vec3(.05,.06,.12);vec3 mid=vec3(.23,.16,.22);vec3 low=vec3(.85,.48,.25);vec3 c=h>.25?mix(mid,top,(h-.25)/.75):mix(low,mid,max(h,0.)/.25);gl_FragColor=vec4(c,1.);}'});
+scene.add(new THREE.Mesh(skyGeo,skyMat));
+// stars
+{const g=new THREE.BufferGeometry(),N=700,p=new Float32Array(N*3);for(let i=0;i<N;i++){const t=Math.random()*Math.PI*2,ph=Math.random()*Math.PI*.45+.06,r=2200;p[i*3]=r*Math.sin(ph)*Math.cos(t);p[i*3+1]=r*Math.cos(ph);p[i*3+2]=r*Math.sin(ph)*Math.sin(t);}g.setAttribute('position',new THREE.BufferAttribute(p,3));scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0xcfd6ee,size:1.6,sizeAttenuation:false,transparent:true,opacity:.7})));}
+// moon
+{const m=new THREE.Mesh(new THREE.CircleGeometry(46,32),new THREE.MeshBasicMaterial({color:0xf3ead2,fog:false}));m.position.set(-900,620,-1500);m.lookAt(0,0,0);scene.add(m);}
+// ---------- lights ----------
+scene.add(new THREE.AmbientLight(0x555268,1.0));
+const sun=new THREE.DirectionalLight(0xff9a55,.9);sun.position.set(-700,260,-500);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-450;sun.shadow.camera.right=450;sun.shadow.camera.top=450;sun.shadow.camera.bottom=-450;sun.shadow.camera.far=2200;scene.add(sun);
+const fill=new THREE.DirectionalLight(0x6a76a0,.35);fill.position.set(500,400,600);scene.add(fill);
+// ---------- materials ----------
+const M_WHITE=new THREE.MeshStandardMaterial({color:0xf4ecda,roughness:.7,emissive:0x3a3020,emissiveIntensity:.5});
+const M_WHITE2=new THREE.MeshStandardMaterial({color:0xe6dcc2,roughness:.75,emissive:0x322a1c,emissiveIntensity:.45});
+const M_GOLD=new THREE.MeshStandardMaterial({color:0xd9a742,roughness:.35,metalness:.8,emissive:0x684510,emissiveIntensity:.35});
+const M_ROOF=new THREE.MeshStandardMaterial({color:0xb9ac90,roughness:.85});
+const M_LAWN=new THREE.MeshStandardMaterial({color:0x46543a,roughness:1});
+const M_PATH=new THREE.MeshStandardMaterial({color:0xcabf9f,roughness:.95});
+const M_WATER=new THREE.MeshStandardMaterial({color:0x18283a,roughness:.15,metalness:.6});
+const M_GLASS=new THREE.MeshStandardMaterial({color:0x2a3850,roughness:.2,metalness:.5,emissive:0xffc46a,emissiveIntensity:.28});
+const M_TREE=new THREE.MeshStandardMaterial({color:0x39512f,roughness:1});
+const M_TRUNK=new THREE.MeshStandardMaterial({color:0x4a3b2a,roughness:1});
+const M_ROBOT=new THREE.MeshStandardMaterial({color:0xd8dade,roughness:.4,metalness:.6});
+const M_ROBOT2=new THREE.MeshStandardMaterial({color:0x3c4048,roughness:.5,metalness:.5});
+// ---------- ground & water ----------
+{const g=new THREE.Mesh(new THREE.PlaneGeometry(1600,1100),M_LAWN);g.rotation.x=-Math.PI/2;g.receiveShadow=true;scene.add(g);}
+// lake to the east
+{const g=new THREE.Mesh(new THREE.PlaneGeometry(700,1100),M_WATER);g.rotation.x=-Math.PI/2;g.position.set(780,-0.1,0);scene.add(g);}
+// grand basin
+{const g=new THREE.Mesh(new THREE.PlaneGeometry(300,110),new THREE.MeshStandardMaterial({color:0x1c2f44,roughness:.1,metalness:.65}));g.rotation.x=-Math.PI/2;g.position.set(0,.06,0);scene.add(g);}
+// esplanade paths
+function path(w,l,x,z,ry){const p=new THREE.Mesh(new THREE.PlaneGeometry(w,l),M_PATH);p.rotation.x=-Math.PI/2;p.rotation.z=ry||0;p.position.set(x,.12,z);p.receiveShadow=true;scene.add(p);}
+path(700,26,0,84);path(700,26,0,-84);path(26,170,-330,0);path(26,170,330,0);path(640,10,0,140);path(640,10,0,-140);
+// ---------- architecture helpers ----------
+function colonnade(len,n,h,r,mat){const g=new THREE.Group();for(let i=0;i<n;i++){const c=new THREE.Mesh(new THREE.CylinderGeometry(r,r*1.08,h,10),mat);c.position.set(-len/2+i*len/(n-1),h/2,0);c.castShadow=true;g.add(c);const cap=new THREE.Mesh(new THREE.BoxGeometry(r*2.6,r*.6,r*2.6),mat);cap.position.set(c.position.x,h+r*.3,0);g.add(cap);}return g;}
+function dome(r,mat){const g=new THREE.Group();const d=new THREE.Mesh(new THREE.SphereGeometry(r,24,16,0,Math.PI*2,0,Math.PI/2),mat);d.castShadow=true;g.add(d);const drum=new THREE.Mesh(new THREE.CylinderGeometry(r,r,4,24),M_WHITE);drum.position.y=-2;g.add(drum);const fin=new THREE.Mesh(new THREE.SphereGeometry(r*.12,10,8),M_GOLD);fin.position.y=r+r*.1;g.add(fin);return g;}
+function pediment(w,h,d,mat){const s=new THREE.Shape();s.moveTo(-w/2,0);s.lineTo(w/2,0);s.lineTo(0,h);s.closePath();const g=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:false});const m=new THREE.Mesh(g,mat);m.castShadow=true;return m;}
+// great hall: box + colonnade front + entablature + pediment + optional dome
+function hall(w,h,d,cols,domed){const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M_WHITE);body.position.y=h/2;body.castShadow=true;body.receiveShadow=true;g.add(body);
+ const ent=new THREE.Mesh(new THREE.BoxGeometry(w+6,3,d+6),M_WHITE2);ent.position.y=h+1.5;ent.castShadow=true;g.add(ent);
+ const col=colonnade(w*.94,cols,h*.92,1.1,M_WHITE);col.position.set(0,0,d/2+3.4);g.add(col);
+ const ped=pediment(w*.8,h*.32,3,M_WHITE);ped.position.set(0,h+3,d/2+1.6);g.add(ped);
+ const back=colonnade(w*.94,cols,h*.92,1.1,M_WHITE);back.position.set(0,0,-d/2-3.4);g.add(back);
+ if(domed){const dm=dome(Math.min(w,d)*.34,M_ROOF);dm.position.y=h+3;g.add(dm);}
+ // glowing windows
+ const winMat=M_GLASS;const rows=Math.floor(h/9);
+ for(let r=0;r<rows;r++)for(let i=0;i<Math.floor(w/10);i++){const win=new THREE.Mesh(new THREE.PlaneGeometry(4,5),winMat);win.position.set(-w/2+6+i*10,6+r*9,d/2+.2);g.add(win);const w2=win.clone();w2.rotation.y=Math.PI;w2.position.z=-d/2-.2;g.add(w2);}
+ return g;}
+// triumphal arch (peristyle)
+function arch(){const g=new THREE.Group();
+ [-14,14].forEach(x=>{const p=new THREE.Mesh(new THREE.BoxGeometry(9,34,9),M_WHITE);p.position.set(x,17,0);p.castShadow=true;g.add(p);});
+ const top=new THREE.Mesh(new THREE.BoxGeometry(46,7,10),M_WHITE);top.position.y=37;g.add(top);
+ const ent=new THREE.Mesh(new THREE.BoxGeometry(50,2.4,12),M_WHITE2);ent.position.y=41;g.add(ent);
+ // quadriga hint: gilded horses + chariot block
+ const q=new THREE.Group();for(let i=0;i<4;i++){const h1=new THREE.Mesh(new THREE.BoxGeometry(2.2,2.6,4.6),M_GOLD);h1.position.set(-4.5+i*3,43.5,1);g.add(h1);}
+ const ch=new THREE.Mesh(new THREE.BoxGeometry(4,3.4,3.4),M_GOLD);ch.position.set(0,43.8,-2.6);g.add(ch);
+ return g;}
+// statue: robed figure with raised torch
+function statue(s,mat){const g=new THREE.Group();
+ const pts=[];pts.push(new THREE.Vector2(.001,0));
+ for(let i=0;i<=12;i++){const t=i/12;pts.push(new THREE.Vector2((1-t*.62)*2.1*(1+.18*Math.sin(t*9)),t*9));}
+ const robe=new THREE.Mesh(new THREE.LatheGeometry(pts,14),mat);robe.castShadow=true;g.add(robe);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.85,12,10),mat);head.position.y=9.9;g.add(head);
+ const armL=new THREE.Mesh(new THREE.CylinderGeometry(.32,.4,4.4,8),mat);armL.position.set(2.1,7.4,0);armL.rotation.z=-.9;g.add(armL);
+ const armR=new THREE.Mesh(new THREE.CylinderGeometry(.3,.38,5,8),mat);armR.position.set(-1.6,9.4,0);armR.rotation.z=.55;g.add(armR);
+ const torch=new THREE.Mesh(new THREE.CylinderGeometry(.16,.24,1.6,8),mat);torch.position.set(-2.9,12,0);g.add(torch);
+ const flame=new THREE.Mesh(new THREE.ConeGeometry(.5,1.5,8),new THREE.MeshBasicMaterial({color:0xffd98a}));flame.position.set(-2.9,13.2,0);g.add(flame);
+ g.scale.setScalar(s);return g;}
+// nymph fountain: small figures in a ring
+function nymphs(){const g=new THREE.Group();
+ const bas=new THREE.Mesh(new THREE.CylinderGeometry(7,7.6,1.4,20),M_WHITE2);bas.position.y=.7;g.add(bas);
+ const wat=new THREE.Mesh(new THREE.CylinderGeometry(6.6,6.6,.4,20),M_WATER);wat.position.y=1.5;g.add(wat);
+ for(let i=0;i<4;i++){const a=i*Math.PI/2+Math.PI/4;const n=statue(.32,M_WHITE);n.position.set(Math.cos(a)*3.4,1.6,Math.sin(a)*3.4);n.rotation.y=-a+Math.PI/2;g.add(n);}
+ const jet=new THREE.Mesh(new THREE.ConeGeometry(.5,4.5,8),new THREE.MeshBasicMaterial({color:0xbfd9ea,transparent:true,opacity:.55}));jet.position.y=4;g.add(jet);
+ return g;}
+// ---------- place buildings ----------
+const EXHIBITS=[];
+function pavilion(obj,x,z,ry,name,kicker,text,exhY){obj.position.set(x,0,z);obj.rotation.y=ry||0;scene.add(obj);
+ obj.traverse(o=>{if(o.isMesh)o.userData.exhibit=EXHIBITS.length;});
+ EXHIBITS.push({name,kicker,text,pos:new THREE.Vector3(x,exhY||20,z)});}
+pavilion(hall(120,26,54,14,true),0,-150,0,'Palace of Light','The exhibit of illumination',
+ 'In 1893 this city showed the world electric light. In 2033 the Palace of Light shows what comes after: fusion-grade plasma in a bottle the size of a lantern, windows that are also power plants, and streetlamps that tune themselves to the human evening. The dome above you is lit by no fixture at all - the plaster itself glows.');
+pavilion(hall(150,22,48,18,false),-230,-140,.18,'Hall of Machines','The exhibit of industry',
+ 'Robotic arms weave a bridge cable in mid-air while you watch. Autonomous foundries print turbine blades layer by layer. The floor itself is a machine: piezoelectric tiles harvest the footsteps of a hundred thousand visitors and light the hall with them.');
+pavilion(hall(96,20,44,12,true),230,-140,-.18,'Robotics Pavilion','The exhibit of companions',
+ 'Humanoid machines pour tea, fold linen, and kneel so a child can look them in the eye. The oldest visitor in the hall teaches the youngest machine to dance. Nothing here replaces a person; everything here gives a person back an hour of their day.');
+pavilion(hall(140,24,52,16,true),120,150,Math.PI,'Flight Hall','The exhibit of the open sky',
+ 'Full-scale electric aircraft hang from the rafters: two-seat hoppers, twelve-seat ferries, an ambulance with wings folded like a resting bird. Outside on the pads they rise and land all evening, quiet as an elevator. The sky over the lake is a road again.');
+pavilion(hall(110,22,46,12,false),-140,150,Math.PI,'Hall of Plenty','The exhibit of the harvest',
+ 'Grain grown without soil under light tuned to the color of late August. A single acre, stacked fifty stories high, feeding a neighborhood. Tasting counters serve tomatoes in February that taste like July. The oldest hunger, answered with the newest lamps.');
+pavilion(hall(90,18,40,10,false),-320,60,Math.PI/2,'Transportation Hall','The exhibit of motion',
+ 'Cars that drive themselves as naturally as elevators rise. A capsule slips through a vacuum tube from the lakeshore to St. Louis in the time a band plays one waltz. Under the floor, a glass panel shows the freight tunnels of the old city still at work below.');
+pavilion(hall(90,18,40,10,false),320,60,-Math.PI/2,'Hall of the Mind','The exhibit of attention',
+ 'A quiet hall, deliberately. Rooms where the walls absorb every notification ever sent to you. Machines here do only one thing: give attention back. Visitors report the strange sensation of an entire uninterrupted thought.');
+pavilion(hall(80,16,36,10,true),0,210,Math.PI,'Palace of the Lakes','The exhibit of sweet water',
+ 'Chicago\'s old inheritance made visible: a living cross-section of Lake Michigan, from sunlit shallows to the cold dark where the oldest fish swim. Filtration towers model how the city will return every gallon cleaner than it borrowed it.');
+// peristyle at basin east end, facing lake
+const per=arch();per.position.set(190,0,0);per.rotation.y=Math.PI/2;scene.add(per);
+// second arch at west end
+const per2=arch();per2.position.set(-190,0,0);per2.rotation.y=-Math.PI/2;scene.add(per2);
+// ---------- the Republic statue on pedestal, west basin point ----------
+{const ped=new THREE.Group();
+ const base=new THREE.Mesh(new THREE.CylinderGeometry(9,11,4,20),M_WHITE2);base.position.y=2;ped.add(base);
+ const shaft=new THREE.Mesh(new THREE.CylinderGeometry(5.5,7,10,20),M_WHITE);shaft.position.y=9;ped.add(shaft);
+ const st=statue(1.9,M_GOLD);st.position.y=14;ped.add(st);
+ ped.position.set(-160,0,0);ped.traverse(o=>{if(o.isMesh)o.castShadow=true;});scene.add(ped);
+ const spot=new THREE.PointLight(0xffd9a0,1.2,120,2);spot.position.set(-150,30,14);scene.add(spot);}
+// nymph fountains flanking basin
+[[-60,42],[-60,-42],[60,42],[60,-42],[140,42],[140,-42],[-140,42],[-140,-42]].forEach(p=>{const n=nymphs();n.position.set(p[0],0,p[1]);scene.add(n);});
+// ---------- string lights along paths (instanced) ----------
+const lampPositions=[];
+for(let x=-340;x<=340;x+=20){lampPositions.push([x,92],[x,-92],[x,148],[x,-148]);}
+{const g=new THREE.SphereGeometry(.5,6,5);const m=new THREE.MeshBasicMaterial({color:0xffd489});
+ const inst=new THREE.InstancedMesh(g,m,lampPositions.length);const M4=new THREE.Matrix4();
+ lampPositions.forEach((p,i)=>{M4.makeTranslation(p[0],5.2,p[1]);inst.setMatrixAt(i,M4);});scene.add(inst);
+ // posts
+ const pg=new THREE.CylinderGeometry(.14,.14,5.2,6);const pm=new THREE.MeshStandardMaterial({color:0x2e2a22});
+ const pinst=new THREE.InstancedMesh(pg,pm,lampPositions.length);
+ lampPositions.forEach((p,i)=>{M4.makeTranslation(p[0],2.6,p[1]);pinst.setMatrixAt(i,M4);});scene.add(pinst);
+ // a few real point lights
+ for(let i=0;i<lampPositions.length;i+=8){const pl=new THREE.PointLight(0xffc576,.7,46,2);pl.position.set(lampPositions[i][0],6,lampPositions[i][1]);scene.add(pl);}}
+// ---------- trees ----------
+{const tg=new THREE.ConeGeometry(2.6,7,7);const N=180;
+ const inst=new THREE.InstancedMesh(tg,M_TREE,N);const inst2=new THREE.InstancedMesh(new THREE.CylinderGeometry(.35,.5,2.6,6),M_TRUNK,N);
+ const M4=new THREE.Matrix4();let i=0;
+ const spots=[];
+ for(let x=-350;x<=350;x+=16){spots.push([x,108+Math.sin(x*.1)*3],[x,-108+Math.cos(x*.12)*3]);}
+ for(let z=-180;z<=180;z+=22){spots.push([-368,z]);}
+ spots.slice(0,N).forEach(p=>{M4.makeTranslation(p[0],6,p[1]);inst.setMatrixAt(i,M4);M4.makeTranslation(p[0],1.3,p[1]);inst2.setMatrixAt(i,M4);i++;});
+ inst.count=i;inst2.count=i;scene.add(inst);scene.add(inst2);}
+// ---------- people (instanced, wandering) ----------
+const PEOPLE=140;
+const pGeo=THREE.CapsuleGeometry?new THREE.CapsuleGeometry(.55,1.6,3,8):new THREE.CylinderGeometry(.55,.55,2.4,8);
+const pMat=new THREE.MeshStandardMaterial({roughness:.9});
+const people=new THREE.InstancedMesh(pGeo,pMat,PEOPLE);people.castShadow=true;
+const pColor=new THREE.Color();const pState=[];
+const pCols=[0x8a4a3a,0x3a5a7a,0x6a6a4a,0x7a3a5a,0x4a7a5a,0xc9b48a,0x9a8a7a,0x5a4a6a];
+for(let i=0;i<PEOPLE;i++){pColor.setHex(pCols[i%pCols.length]).multiplyScalar(.55+Math.random()*.5);people.setColorAt(i,pColor);
+ pState.push({x:(Math.random()-.5)*640,z:Math.random()<.5?84+(Math.random()-.5)*18:-84+(Math.random()-.5)*18,t:Math.random()*100,sp:.8+Math.random()*.8,ph:Math.random()*6});}
+scene.add(people);
+// robots on the center axis
+const ROBOTS=12;const robotState=[];
+const rBody=new THREE.InstancedMesh(THREE.CapsuleGeometry?new THREE.CapsuleGeometry(.6,1.9,3,8):new THREE.CylinderGeometry(.6,.6,2.6,8),M_ROBOT,ROBOTS);
+const rHead=new THREE.InstancedMesh(new THREE.SphereGeometry(.42,10,8),M_ROBOT2,ROBOTS);
+for(let i=0;i<ROBOTS;i++){robotState.push({t:Math.random()*700,dir:Math.random()<.5?1:-1,sp:1.1+Math.random()*.5,lane:(i%4-1.5)*4});}
+scene.add(rBody);scene.add(rHead);
+// ---------- eVTOLs ----------
+function makeEvtol(scale){const g=new THREE.Group();
+ const body=new THREE.Mesh(THREE.CapsuleGeometry?new THREE.CapsuleGeometry(1.1*scale,2.6*scale,4,10):new THREE.CylinderGeometry(1.1*scale,1.1*scale,3.4*scale,10),new THREE.MeshStandardMaterial({color:0xe8e4da,roughness:.3,metalness:.4}));
+ body.rotation.z=Math.PI/2;g.add(body);
+ const cab=new THREE.Mesh(new THREE.SphereGeometry(1.05*scale,12,10),M_GLASS);cab.position.x=1.1*scale;cab.scale.set(1,.8,.9);g.add(cab);
+ const tail=new THREE.Mesh(new THREE.BoxGeometry(1.6*scale,.3*scale,.5*scale),M_ROOF);tail.position.x=-1.9*scale;g.add(tail);
+ const rotors=[];
+ const armM=new THREE.MeshStandardMaterial({color:0xb9b2a0,roughness:.5,metalness:.4});
+ [[1.4,1.6],[1.4,-1.6],[-1.4,1.6],[-1.4,-1.6]].forEach(a=>{
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(.24*scale,.12*scale,1.8*scale),armM);arm.position.set(a[0]*scale,.55*scale,a[1]*scale*.82);g.add(arm);
+  const r=new THREE.Mesh(new THREE.CylinderGeometry(1.05*scale,1.05*scale,.06*scale,16),new THREE.MeshBasicMaterial({color:0xdadfe6,transparent:true,opacity:.35}));
+  r.position.set(a[0]*scale,.72*scale,a[1]*scale);g.add(r);rotors.push(r);});
+ const l1=new THREE.Mesh(new THREE.SphereGeometry(.14*scale,6,5),new THREE.MeshBasicMaterial({color:0xff5a4a}));l1.position.set(-2.2*scale,.2,0);g.add(l1);
+ const l2=new THREE.Mesh(new THREE.SphereGeometry(.14*scale,6,5),new THREE.MeshBasicMaterial({color:0x9fe0a0}));l2.position.set(2.4*scale,.2,0);g.add(l2);
+ g.userData.rotors=rotors;return g;}
+const PADS=[[150,96],[250,96],[150,190],[60,96]]; // landing pads near Flight Hall
+PADS.forEach(p=>{const pad=new THREE.Mesh(new THREE.CylinderGeometry(6,6,.5,24),new THREE.MeshStandardMaterial({color:0x3a3f46,roughness:.8}));pad.position.set(p[0],.25,p[1]);scene.add(pad);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(4.6,.22,8,32),new THREE.MeshBasicMaterial({color:0x9fe0a0}));ring.rotation.x=Math.PI/2;ring.position.set(p[0],.55,p[1]);scene.add(ring);});
+const EVTOLS=[];
+for(let i=0;i<11;i++){const sc=[.8,1.15,1.6][i%3];const e=makeEvtol(sc);scene.add(e);
+ const loop={cx:(Math.random()-.5)*500,cz:(Math.random()<.5?-1:1)*(40+Math.random()*160),rx:180+Math.random()*220,rz:60+Math.random()*80,h:45+i*9+Math.random()*10,sp:(.06+Math.random()*.05)*(Math.random()<.5?1:-1),t:Math.random()*100};
+ const st={m:e,loop,mode:'fly',pad:i<PADS.length?PADS[i]:null,timer:0,scale:sc};
+ EVTOLS.push(st);}
+// ---------- fountains in basin ----------
+const jets=[];
+for(let x=-120;x<=120;x+=40){const g=new THREE.Mesh(new THREE.ConeGeometry(.9,14,8),new THREE.MeshBasicMaterial({color:0xaecfe4,transparent:true,opacity:.5}));g.position.set(x,6.5,0);scene.add(g);jets.push(g);
+ const pl=new THREE.PointLight(0x9fc4e8,.5,30,2);pl.position.set(x,4,0);scene.add(pl);}
+// ---------- controls ----------
+let mode='title'; // title, walk, orbit, ride
+const pos=new THREE.Vector3(60,2,120);let yaw=Math.PI,pitch=-.06;
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='o')mode=mode==='orbit'?'walk':'orbit';});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let dragging=false,lx=0,ly=0;
+const cvs=renderer.domElement;
+cvs.addEventListener('mousedown',e=>{dragging=true;lx=e.clientX;ly=e.clientY;});
+addEventListener('mouseup',()=>dragging=false);
+addEventListener('mousemove',e=>{if(!dragging||mode!=='walk')return;yaw-=(e.clientX-lx)*.0035;pitch=Math.max(-1.2,Math.min(.6,pitch-(e.clientY-ly)*.0035));lx=e.clientX;ly=e.clientY;});
+// orbit state
+let orbA=0;
+// ride state
+let ride=null;
+// raycast for exhibits & pads
+const ray=new THREE.Raycaster();const mouse=new THREE.Vector2();
+cvs.addEventListener('click',e=>{if(mode==='title')return;
+ mouse.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(mouse,camera);
+ const hits=ray.intersectObjects(scene.children,true);
+ for(const h of hits){if(h.object.userData.exhibit!==undefined){const X=EXHIBITS[h.object.userData.exhibit];
+   document.getElementById('ck').textContent=X.kicker;document.getElementById('ct').textContent=X.name;document.getElementById('cp').textContent=X.text;
+   document.getElementById('card').style.display='block';return;}
+  if(h.object.geometry&&h.object.geometry.type==='CylinderGeometry'&&h.object.position.y===.25){startRide(h.object.position);return;}}});
+document.getElementById('cx').onclick=()=>document.getElementById('card').style.display='none';
+function startRide(padPos){if(ride)return;
+ const best=EVTOLS.find(v=>v.pad&&Math.abs(v.pad[0]-padPos.x)<1&&Math.abs(v.pad[1]-padPos.z)<1);
+ const craft=best||EVTOLS[0];
+ ride={craft,t:0,dur:26};
+ toast('Boarding the '+(craft.scale===1.6?'Pegasus ferry':craft.scale===1.15?'Hermes shuttle':'Harpy hopper')+' - hold on.');}
+function toast(t){const e=document.getElementById('toast');e.textContent=t;e.style.opacity=1;setTimeout(()=>e.style.opacity=0,3200);}
+document.getElementById('enter').onclick=()=>{const t=document.getElementById('title');t.style.opacity=0;setTimeout(()=>t.style.display='none',1300);mode='walk';};
+// ---------- animation ----------
+const clock=new THREE.Clock();let T=0;
+const M4=new THREE.Matrix4(),Q4=new THREE.Quaternion(),V3=new THREE.Vector3(),S3=new THREE.Vector3(1,1,1);
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);T+=dt;
+ // people
+ for(let i=0;i<PEOPLE;i++){const p=pState[i];p.t+=dt*p.sp*3;
+  const px=((p.t%140)-70)*4.4;const bob=Math.sin(T*7+p.ph)*.12;
+  V3.set(p.x+ (p.z>0?0:0)+px*0, 1.5+bob, p.z); // people drift along their path row
+  V3.x=p.x+Math.sin(p.t*.13+p.ph)*30;
+  Q4.setFromEuler(new THREE.Euler(0,p.ph,0));M4.compose(V3,Q4,S3);people.setMatrixAt(i,M4);}
+ people.instanceMatrix.needsUpdate=true;
+ // robots
+ for(let i=0;i<ROBOTS;i++){const r=robotState[i];r.t+=dt*r.sp*6;if(r.t>700){r.t=0;r.dir*=-1;}
+  const x=-350+r.t;V3.set(x,2.1,r.lane+84);Q4.setFromEuler(new THREE.Euler(0,r.dir>0?Math.PI/2:-Math.PI/2,0));
+  M4.compose(V3,Q4,S3);rBody.setMatrixAt(i,M4);V3.y=3.35;M4.compose(V3,Q4,S3);rHead.setMatrixAt(i,M4);}
+ rBody.instanceMatrix.needsUpdate=true;rHead.instanceMatrix.needsUpdate=true;
+ // evtols
+ EVTOLS.forEach(v=>{const L=v.loop;let x,y,z,hdg;
+  if(v.mode==='fly'){v.loop.t+=dt*L.sp*3;
+   x=L.cx+Math.cos(L.t)*L.rx;z=L.cz+Math.sin(L.t)*L.rz;y=L.h+Math.sin(T*.5+L.t)*2;
+   hdg=Math.atan2(-Math.sin(L.t)*L.rx*L.sp,Math.cos(L.t)*L.rz*L.sp)+Math.PI/2;
+   v.timer+=dt;if(v.pad&&v.timer>20&&Math.random()<dt*.05){v.mode='land';v.timer=0;}}
+  else if(v.mode==='land'){const p=v.pad;const dy=Math.max(1.2*  v.scale,v.m.position.y-dt*12);
+   const dx=v.m.position.x+(p[0]-v.m.position.x)*dt*1.4,dz=v.m.position.z+(p[1]-v.m.position.z)*dt*1.4;
+   x=dx;y=dy;z=dz;hdg=v.m.rotation.y;
+   if(y<=1.3*v.scale&&Math.hypot(x-p[0],z-p[1])<2){v.mode='dwell';v.timer=0;}}
+  else{v.timer+=dt;x=v.m.position.x;y=v.m.position.y;z=v.m.position.z;hdg=v.m.rotation.y;
+   if(v.timer>5+Math.random()*6){v.mode='fly';v.timer=0;
+    v.loop.cx=v.pad[0]+(Math.random()-.5)*300;v.loop.cz=v.pad[1]-60-Math.random()*160;}}
+  v.m.position.set(x,y,z);v.m.rotation.y=hdg;
+  v.m.userData.rotors.forEach(r=>r.rotation.y+=dt*40);});
+ // fountains
+ jets.forEach((j,i)=>{const s=1+.18*Math.sin(T*2.4+i);j.scale.set(s,1+.25*Math.sin(T*2.4+i*.7),s);});
+ // water shimmer
+ // camera
+ if(mode==='walk'){const sp=(keys['shift']?26:11)*dt;
+  const fx=Math.sin(yaw),fz=Math.cos(yaw);
+  if(keys['w']){pos.x-=fx*sp;pos.z-=fz*sp;}if(keys['s']){pos.x+=fx*sp;pos.z+=fz*sp;}
+  if(keys['a']){pos.x-=fz*sp;pos.z+=fx*sp;}if(keys['d']){pos.x+=fz*sp;pos.z-=fx*sp;}
+  pos.x=Math.max(-380,Math.min(380,pos.x));pos.z=Math.max(-260,Math.min(260,pos.z));
+  camera.position.set(pos.x,3.1+Math.sin(T*6)*.02*(keys['w']?1:0),pos.z);
+  camera.rotation.set(0,0,0);camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;}
+ else if(mode==='orbit'){orbA+=dt*.05;
+  camera.position.set(Math.sin(orbA)*340,120+Math.sin(orbA*.6)*40,Math.cos(orbA)*300);
+  camera.lookAt(0,10,0);}
+ else if(mode==='ride'&&ride){ride.t+=dt;const c=ride.craft.m.position;
+  camera.position.lerp(V3.set(c.x-Math.sin(ride.craft.m.rotation.y)*14,c.y+5,c.z-Math.cos(ride.craft.m.rotation.y)*14),.06);
+  camera.lookAt(c.x,c.y-2,c.z);
+  if(ride.t>ride.dur){ride=null;mode='orbit';toast('Welcome back to the fair.');}}
+ renderer.render(scene,camera);}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+// QA hooks
+const Q=new URLSearchParams(location.search);
+if(Q.get('qa')==='1'){document.getElementById('title').style.display='none';mode='qa';const v=Q.get('view')||'basin';
+ if(v==='basin'){camera.position.set(-40,7,95);camera.lookAt(-160,18,0);}
+ if(v==='overview'){camera.position.set(340,240,330);camera.lookAt(0,0,0);}
+ if(v==='flight'){camera.position.set(40,10,60);camera.lookAt(150,18,120);}
+ if(v==='palace'){camera.position.set(0,6,-80);camera.lookAt(0,22,-150);}
+ camera.rotation.order='YXZ';
+ setTimeout(()=>{renderer.render(scene,camera);document.title='QA-READY '+v;},2500);}
+</script>
+</body>
+</html>
